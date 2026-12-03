@@ -2278,6 +2278,11 @@
             <button onclick="testAndSaveFirebaseConfig()" class="pill-btn pill-stone" style="padding: 8px 10px; font-size: 12px;" title="Uji koneksi ke database Firebase">🔌 Tes</button>
           </div>
 
+          <div class="btn-group" style="flex-wrap: wrap; margin-top: 8px;">
+            <button onclick="copyFirebaseAutoLink()" class="pill-btn pill-emerald" style="flex: 1; justify-content: center; padding: 7px 10px; font-size: 11.5px;" title="Salin link aplikasi yang langsung terhubung ke Firebase Anda">🔗 Salin Link Auto-Terhubung</button>
+            <button onclick="downloadConfiguredIndexHtml()" class="pill-btn pill-stone" style="flex: 1; justify-content: center; padding: 7px 10px; font-size: 11.5px;" title="Unduh index.html dengan URL Firebase tertanam permanen untuk GitHub Pages">⬇️ Unduh index.html (Firebase Tertanam)</button>
+          </div>
+
           <details style="margin-top: 9px; font-size: 11.5px; color: var(--stone-700);">
             <summary style="cursor: pointer; font-weight: 700; color: var(--amber-900);">📖 Cara Buat Database Firebase Gratis (3 Langkah)</summary>
             <ol style="margin: 6px 0 0 18px; line-height: 1.55;">
@@ -3197,6 +3202,7 @@
     }
 
     function reconvertActiveMakna() {
+      renderPegonKeyboard();
       const tok = kitabTokens[selectedTokenIdx];
       if (!tok || !tok.maknaLatin) return;
       onKitabMaknaLatinInput();
@@ -3806,7 +3812,6 @@
 
       if (!latinVal.trim()) {
         tok.maknaPegon = "";
-      tok.sentenceBreak = false;
       } else {
         const opts = getOptions();
         tok.maknaPegon = latinVal.split(/(\s+)/).map(part => {
@@ -4187,6 +4192,7 @@
         version: 1,
         exportedAt: new Date().toISOString(),
         customKitabList,
+        hiddenDefaultKitabIds,
         maknaMemory,
         loanwords,
         settings: getOptions()
@@ -4278,6 +4284,7 @@
           selectedTokenIdx = 0;
           renderKitabCanvas();
           syncKitabWordEditor();
+          renderPegonKeyboard();
           saveLocalState();
           closeModal("modal-backup");
           showToast(`Kitab Bermakna (${kitabTokens.length} kata) dimuat!`);
@@ -4375,12 +4382,32 @@
     }
 
     function loadCustomKitabLibrary() {
+      loadHiddenDefaultKitabs();
       try {
         const raw = localStorage.getItem("kitab_bermakna_library_v1");
         if (!raw) return;
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) customKitabList = parsed;
       } catch (e) {}
+    }
+
+    let hiddenDefaultKitabIds = [];
+
+    function loadHiddenDefaultKitabs() {
+      try {
+        const raw = localStorage.getItem("kitab_bermakna_hidden_defaults_v1");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) hiddenDefaultKitabIds = parsed;
+        }
+      } catch (e) {}
+    }
+
+    function saveHiddenDefaultKitabs() {
+      try {
+        localStorage.setItem("kitab_bermakna_hidden_defaults_v1", JSON.stringify(hiddenDefaultKitabIds));
+      } catch (e) {}
+      scheduleAutoFirebaseSync();
     }
 
     function saveCustomKitabLibrary() {
@@ -4403,8 +4430,11 @@
     }
 
     function getAllKitabItems() {
+      const hiddenSet = new Set(hiddenDefaultKitabIds || []);
       const customs = customKitabList.map(item => ({ ...item, isCustom: true }));
-      const builtins = defaultKitabLibrary.map(item => ({ ...item, isCustom: false }));
+      const builtins = defaultKitabLibrary
+        .filter(item => !hiddenSet.has(item.id))
+        .map(item => ({ ...item, isCustom: false }));
       return [...customs, ...builtins];
     }
 
@@ -4611,6 +4641,29 @@
       showToast("Kitab dihapus dari daftar", "🗑️");
     }
 
+    function deleteDefaultKitab(id) {
+      if (pendingDeleteKitabId !== id) {
+        pendingDeleteKitabId = id;
+        renderKitabLibrary();
+        return;
+      }
+      if (!hiddenDefaultKitabIds.includes(id)) {
+        hiddenDefaultKitabIds.push(id);
+      }
+      pendingDeleteKitabId = "";
+      saveHiddenDefaultKitabs();
+      renderKitabLibrary();
+      showToast("Kitab bawaan dihapus dari daftar", "🗑️");
+    }
+
+    function restoreAllDefaultKitabs() {
+      hiddenDefaultKitabIds = [];
+      pendingDeleteKitabId = "";
+      saveHiddenDefaultKitabs();
+      renderKitabLibrary();
+      showToast("Semua kitab bawaan dipulihkan!", "↺");
+    }
+
     function loadKitabFromLibrary(id, withAutoNahwu = false) {
       const item = getAllKitabItems().find(k => k.id === id);
       if (!item) return;
@@ -4718,11 +4771,20 @@
                   <button onclick="deleteCustomKitab('${item.id}')" class="pill-btn pill-rose" style="min-height: 30px; font-size: 11px;">${delLabel}</button>
                   ${pendingDeleteKitabId === item.id ? `<button onclick="cancelDeleteCustomKitab()" class="pill-btn pill-stone" style="min-height: 30px; font-size: 11px;">Batal</button>` : ""}
                 </div>
-              ` : ""}
+              ` : `
+                <div class="btn-group">
+                  <button onclick="deleteDefaultKitab('${item.id}')" class="pill-btn pill-rose" style="min-height: 30px; font-size: 11px;" title="Hapus kitab ini dari daftar">${delLabel}</button>
+                  ${pendingDeleteKitabId === item.id ? `<button onclick="cancelDeleteCustomKitab()" class="pill-btn pill-stone" style="min-height: 30px; font-size: 11px;">Batal</button>` : ""}
+                </div>
+              `}
             </div>
           </div>
         `;
-      }).join("");
+      }).join("") + (hiddenDefaultKitabIds.length ? `
+        <div style="text-align: center; padding-top: 6px;">
+          <button onclick="restoreAllDefaultKitabs()" class="pill-btn pill-stone" style="font-size: 11.5px; min-height: 30px;">↺ Pulihkan ${hiddenDefaultKitabIds.length} Kitab Bawaan yang Dihapus</button>
+        </div>
+      ` : "");
     }
 
     let pegonKbOpen = false;
@@ -4903,18 +4965,46 @@
       renderPegonKeyboard();
     }
 
+    function convertPhraseToPegon(text, opts) {
+      if (!text) return "";
+      return text.split(/(\s+)/).map(part => (/^\s+$/.test(part) ? part : convertSingleWord(part, opts))).join("");
+    }
+
     function renderPegonKeyboard() {
       const body = document.getElementById("pegon-kb-body");
       if (!body) return;
-      const rows = pegonKeyLayouts[pegonKbTab] || pegonKeyLayouts.pegon;
+      const opts = getOptions();
+
+      let rows = pegonKeyLayouts[pegonKbTab] || pegonKeyLayouts.pegon;
+      if (pegonKbTab === "pegon") {
+        const dynamicRow1 = [
+          { ch: opts.ng, hint: "ng", special: true },
+          { ch: opts.ny, hint: "ny", special: true },
+          { ch: opts.g, hint: "g", special: true },
+          { ch: opts.p, hint: "p", special: true },
+          { ch: "چ", hint: "c", special: true },
+          { ch: opts.o, hint: "o", special: true },
+          { ch: "ۤ", hint: opts.ep === "maddah" ? "ê-alis" : "ê", special: true },
+          { ch: "يْ", hint: "é", special: true },
+          { ch: "ة", hint: "ta/h", special: true }
+        ];
+        rows = [dynamicRow1, ...pegonKeyLayouts.pegon.slice(1)];
+      }
 
       let quickHtml = "";
       if (pegonKbTab === "pegon") {
-        quickHtml = `<div class="pegon-quick-words">` + pegonQuickWords.map(w => `
-          <button type="button" onmousedown="event.preventDefault()" onclick="insertPegonChar('${w.pegon} ')" class="pegon-word-chip">
-            ${escapeHtml(w.pegon)} <span>${escapeHtml(w.latin)}</span>
+        quickHtml = `<div class="pegon-quick-words">` + pegonQuickWords.map(w => {
+          const pegonWord = convertPhraseToPegon(w.latin, opts);
+          return `
+            <button type="button" onmousedown="event.preventDefault()" onclick="insertPegonChar('${pegonWord} ')" class="pegon-word-chip">
+              ${escapeHtml(pegonWord)} <span>${escapeHtml(w.latin)}</span>
+            </button>
+          `;
+        }).join("") + `
+          <button type="button" onmousedown="event.preventDefault()" onclick="openModal('modal-settings')" class="pegon-word-chip" style="border-color: var(--emerald-300); background: var(--emerald-50); color: var(--emerald-900);" title="Ubah varian huruf Pegon panduan">
+            ⚙️ <span>Panduan: ng=${escapeHtml(opts.ng)} ny=${escapeHtml(opts.ny)} g=${escapeHtml(opts.g)} p=${escapeHtml(opts.p)}</span>
           </button>
-        `).join("") + `</div>`;
+        </div>`;
       }
 
       const rowsHtml = `<div class="pegon-kb-rows">` + rows.map(row => `
@@ -5920,6 +6010,13 @@
       triggerPrintContainer(pagesHtml);
     }
 
+    const DEFAULT_FIREBASE_CONFIG = {
+      dbUrl: "",
+      syncCode: "madin-abdussalam",
+      authToken: "",
+      autoSync: true,
+      restoreActiveSheet: true
+    };
     let firebaseAutoSyncTimer = null;
 
     function getFirebaseConfig() {
@@ -5960,21 +6057,87 @@
     }
 
     function loadFirebaseConfig() {
+      let shouldAutoPull = false;
       try {
+        const params = new URLSearchParams(window.location.search);
+        const fbParam = (params.get("fb") || "").trim();
+        const codeParam = (params.get("code") || "").trim();
+        let saved = null;
         const raw = localStorage.getItem("kitab_bermakna_firebase_v1");
-        if (!raw) return;
-        const cfg = JSON.parse(raw);
-        if (!cfg) return;
-        if (cfg.dbUrl && document.getElementById("fb-db-url")) document.getElementById("fb-db-url").value = cfg.dbUrl;
-        if (cfg.syncCode && document.getElementById("fb-sync-code")) document.getElementById("fb-sync-code").value = cfg.syncCode;
-        if (cfg.authToken && document.getElementById("fb-auth-token")) document.getElementById("fb-auth-token").value = cfg.authToken;
-        if (typeof cfg.autoSync === "boolean" && document.getElementById("fb-auto-sync")) document.getElementById("fb-auto-sync").checked = cfg.autoSync;
-        if (typeof cfg.restoreActiveSheet === "boolean" && document.getElementById("fb-restore-active-sheet")) document.getElementById("fb-restore-active-sheet").checked = cfg.restoreActiveSheet;
-        if (cfg.dbUrl) {
-          const timeLabel = cfg.lastSyncAt ? ` • ${cfg.lastSyncAt}` : "";
-          updateFirebaseStatusBadge(`🟢 Siap${timeLabel}`, "ok");
+        if (raw) saved = JSON.parse(raw);
+
+        let cfg = saved && saved.dbUrl ? saved : null;
+        if (fbParam) {
+          cfg = {
+            dbUrl: fbParam,
+            syncCode: codeParam || (saved && saved.syncCode) || "madin-abdussalam",
+            authToken: (saved && saved.authToken) || "",
+            autoSync: true,
+            restoreActiveSheet: true
+          };
+          localStorage.setItem("kitab_bermakna_firebase_v1", JSON.stringify(cfg));
+          shouldAutoPull = true;
+          if (window.history && window.history.replaceState) {
+            const cleanUrl = window.location.origin + window.location.pathname;
+            window.history.replaceState({}, document.title, cleanUrl);
+          }
+        } else if (!cfg && DEFAULT_FIREBASE_CONFIG && DEFAULT_FIREBASE_CONFIG.dbUrl) {
+          cfg = { ...DEFAULT_FIREBASE_CONFIG };
+          localStorage.setItem("kitab_bermakna_firebase_v1", JSON.stringify(cfg));
+          shouldAutoPull = true;
+        }
+
+        if (cfg) {
+          if (cfg.dbUrl && document.getElementById("fb-db-url")) document.getElementById("fb-db-url").value = cfg.dbUrl;
+          if (cfg.syncCode && document.getElementById("fb-sync-code")) document.getElementById("fb-sync-code").value = cfg.syncCode;
+          if (cfg.authToken && document.getElementById("fb-auth-token")) document.getElementById("fb-auth-token").value = cfg.authToken;
+          if (typeof cfg.autoSync === "boolean" && document.getElementById("fb-auto-sync")) document.getElementById("fb-auto-sync").checked = cfg.autoSync;
+          if (typeof cfg.restoreActiveSheet === "boolean" && document.getElementById("fb-restore-active-sheet")) document.getElementById("fb-restore-active-sheet").checked = cfg.restoreActiveSheet;
+          if (cfg.dbUrl) {
+            const timeLabel = cfg.lastSyncAt ? ` • ${cfg.lastSyncAt}` : "";
+            updateFirebaseStatusBadge(`🟢 Siap${timeLabel}`, "ok");
+            if (shouldAutoPull) {
+              setTimeout(() => { syncPullFromFirebase(true); }, 350);
+            }
+          }
         }
       } catch (e) {}
+    }
+
+    function copyFirebaseAutoLink() {
+      const cfg = getFirebaseConfig();
+      if (!cfg.dbUrl) {
+        showToast("Masukkan URL Firebase terlebih dahulu", "⚠️");
+        return;
+      }
+      saveFirebaseConfig();
+      const baseHref = window.location.origin + window.location.pathname;
+      const url = `${baseHref}?fb=${encodeURIComponent(cfg.dbUrl)}&code=${encodeURIComponent(cfg.syncCode || "madin-abdussalam")}`;
+      copyTextToClipboard(url, "Link auto-terhubung disalin! Buka link ini di perangkat lain");
+    }
+
+    function downloadConfiguredIndexHtml() {
+      const cfg = getFirebaseConfig();
+      if (!cfg.dbUrl) {
+        showToast("Masukkan URL Firebase terlebih dahulu sebelum mengunduh", "⚠️");
+        return;
+      }
+      saveFirebaseConfig();
+      const docHtml = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const replacement = "const DEFAULT_FIREBASE_CONFIG = " + JSON.stringify({
+        dbUrl: cfg.dbUrl,
+        syncCode: cfg.syncCode || "madin-abdussalam",
+        authToken: cfg.authToken || "",
+        autoSync: Boolean(cfg.autoSync),
+        restoreActiveSheet: Boolean(cfg.restoreActiveSheet)
+      }, null, 6) + ";";
+      const pattern = /const DEFAULT_FIREBASE_CONFIG = \{[\s\S]*?\};/;
+      const patched = pattern.test(docHtml) ? docHtml.replace(pattern, replacement) : docHtml;
+      if (downloadBlob("index.html", patched, "text/html;charset=utf-8")) {
+        showToast("index.html dengan Firebase tertanam berhasil diunduh!", "⬇️");
+      } else {
+        showToast("Gagal mengunduh file", "⚠️");
+      }
     }
 
     function buildFirebaseEndpoint(cfg) {
@@ -6056,7 +6219,7 @@
       }
     }
 
-    async function syncPullFromFirebase() {
+    async function syncPullFromFirebase(isAuto = false) {
       const cfg = getFirebaseConfig();
       if (!cfg.dbUrl) {
         showToast("Isi URL Firebase Realtime Database terlebih dahulu", "⚠️");
@@ -6081,6 +6244,10 @@
             else customKitabList.unshift({ ...item });
           });
           try { localStorage.setItem("kitab_bermakna_library_v1", JSON.stringify(customKitabList)); } catch (e) {}
+        }
+        if (Array.isArray(data.hiddenDefaultKitabIds)) {
+          hiddenDefaultKitabIds = data.hiddenDefaultKitabIds;
+          try { localStorage.setItem("kitab_bermakna_hidden_defaults_v1", JSON.stringify(hiddenDefaultKitabIds)); } catch (e) {}
         }
         if (data.maknaMemory && typeof data.maknaMemory === "object") {
           Object.entries(data.maknaMemory).forEach(([k, v]) => {
