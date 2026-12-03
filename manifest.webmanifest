@@ -1,0 +1,10 @@
+{
+  "name": "Kitab Bermakna Pegon - Madin Abdussalam",
+  "short_name": "Kitab Pegon",
+  "description": "Aplikasi menulis makna gandul Pegon, tarkib nahwu, muroja'ah, dan cetak kitab kuning.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f7f3e9",
+  "theme_color": "#043927",
+  "lang": "id"
+}
